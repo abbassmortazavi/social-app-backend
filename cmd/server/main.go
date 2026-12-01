@@ -28,6 +28,10 @@ func main() {
 	bookHandler := handlers.NewBookHandler(bookStore)
 	requireAuth := middleware.Auth(tokens, tokenStore)
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
 	registerAuthRoutes(mux, authHandler, requireAuth)
 	registerBookRoutes(mux, bookHandler, requireAuth)
 

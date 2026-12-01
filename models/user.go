@@ -14,15 +14,15 @@ var (
 )
 
 type User struct {
-	ID          int            `json:"id"`
-	Email       string         `json:"email"`
-	Password    string         `json:"-"`
-	Name        string         `json:"name"`
-	Image       sql.NullString `json:"image,omitempty"`
-	Bio         string         `json:"bio,omitempty"`
-	Address     string         `json:"address,omitempty"`
-	PhoneNumber string         `json:"phone_number,omitempty"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID          int       `json:"id"`
+	Email       string    `json:"email"`
+	Password    string    `json:"-"`
+	Name        string    `json:"name"`
+	Image       *string   `json:"image"`
+	Bio         string    `json:"bio,omitempty"`
+	Address     string    `json:"address,omitempty"`
+	PhoneNumber string    `json:"phone_number,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type UserStore struct {
