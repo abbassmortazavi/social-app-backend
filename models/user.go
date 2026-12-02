@@ -87,3 +87,17 @@ func (s *UserStore) FindByID(id int) (*User, error) {
 	}
 	return user, nil
 }
+func (s *UserStore) Update(user *User) error {
+	q := `UPDATE users SET name=$1,address=$2,phone_number=$3,bio=$4,image=$5 where id = $6`
+	_, err := s.db.Exec(q,
+		user.Name,
+		user.Address,
+		user.PhoneNumber,
+		user.Bio,
+		user.Image,
+		user.ID)
+	if err != nil {
+		return err
+	}
+	return nil
+}

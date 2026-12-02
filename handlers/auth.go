@@ -50,6 +50,13 @@ type CredentialsRequest struct {
 	Name     string `json:"name"`
 	Bio      string `json:"bio"`
 }
+type UpdateProfileRequest struct {
+	Name        string `json:"name"`
+	Bio         string `json:"bio"`
+	Address     string `json:"address"`
+	PhoneNumber string `json:"phone_number"`
+	Image       string `json:"image"`
+}
 
 func (h *AuthHandler) issueTokens(user *models.User) (*TokenResponse, error) {
 	access, eccessEx, err := h.tokens.GenerateAccessToken(user.ID, user.Email, user.Name)
@@ -220,4 +227,39 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.WriteJson(w, http.StatusOK, map[string]string{"message": "logged out"})
+}
+
+func (h *AuthHandler) Update(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var req UpdateProfileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	log.Printf("update: %v", req)
+	userData := models.User{
+		Name:        req.Name,
+		Address:     req.Address,
+		Bio:         req.Bio,
+		PhoneNumber: req.PhoneNumber,
+		ID:          user.ID,
+	}
+	err := h.users.Update(&userData)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	res, err := h.users.FindByID(user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	utils.WriteJson(w, http.StatusOK, &UserResponse{
+		User: res,
+	})
 }

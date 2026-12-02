@@ -23,7 +23,7 @@ func main() {
 	users := models.NewUserStore(db)
 	tokenStore := models.NewTokenStore(db)
 	bookStore := models.NewBookStore(db)
-	tokens := auth.NewTokenManager(cfg.JWTSecret, 15*time.Minute, 24*time.Hour)
+	tokens := auth.NewTokenManager(cfg.JWTSecret, 60*time.Minute, 24*time.Hour)
 	authHandler := handlers.NewAuthHandler(users, tokens, tokenStore)
 	bookHandler := handlers.NewBookHandler(bookStore)
 	requireAuth := middleware.Auth(tokens, tokenStore)
@@ -44,6 +44,7 @@ func registerAuthRoutes(mux *http.ServeMux, h *handlers.AuthHandler, requireAuth
 	mux.HandleFunc("POST /auth/refresh", h.Refresh)
 	mux.HandleFunc("POST /auth/logout", requireAuth(h.Logout))
 	mux.HandleFunc("GET /auth/me", requireAuth(h.Me))
+	mux.HandleFunc("PUT /auth/profile", requireAuth(h.Update))
 }
 
 func registerBookRoutes(mux *http.ServeMux, h *handlers.BookHandler, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
