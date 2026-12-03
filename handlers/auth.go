@@ -7,11 +7,15 @@ import (
 	"auth-api/pkg/utils"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	_ "golang.org/x/crypto/bcrypt"
 )
@@ -28,8 +32,8 @@ type TokenResponse struct {
 }
 
 type UserResponse struct {
-	Token TokenResponse `json:"token"`
-	User  interface{}   `json:"user"`
+	Token *TokenResponse `json:"token,omitempty"`
+	User  interface{}    `json:"user"`
 }
 
 type refreshTokenRequest struct {
@@ -112,7 +116,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		ExpiresIn:    int64(h.tokens.AccessTTL),
 	}
 	userResponse := UserResponse{
-		Token: *tk,
+		Token: tk,
 		User:  user,
 	}
 	utils.WriteJson(w, http.StatusOK, userResponse)
@@ -156,7 +160,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userResponse := &UserResponse{
-		Token: *tk,
+		Token: tk,
 		User:  getUser,
 	}
 
@@ -240,7 +244,6 @@ func (h *AuthHandler) Update(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	log.Printf("update: %v", req)
 	userData := models.User{
 		Name:        req.Name,
 		Address:     req.Address,
@@ -262,4 +265,79 @@ func (h *AuthHandler) Update(w http.ResponseWriter, r *http.Request) {
 	utils.WriteJson(w, http.StatusOK, &UserResponse{
 		User: res,
 	})
+}
+
+const maxUploads = 5 << 20 //5MB
+var allowedTypes = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/webp": ".webp",
+}
+
+func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploads)
+	if err := r.ParseMultipartForm(maxUploads); err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "file is too large")
+		return
+	}
+	file, _, err := r.FormFile("image")
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "image field is required")
+		return
+	}
+	defer file.Close()
+
+	buf := make([]byte, 512)
+	n, err := file.Read(buf)
+	if err != nil && err != io.EOF {
+		utils.WriteError(w, http.StatusInternalServerError, "cannot read file")
+		return
+	}
+	contentType := http.DetectContentType(buf[:n])
+	ext, ok := allowedTypes[contentType]
+	if !ok {
+		utils.WriteError(w, http.StatusUnsupportedMediaType, "unsupported media type")
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "cannot seek file")
+		return
+	}
+	name := uuid.NewString() + ext
+	if err := os.MkdirAll("uploads", 0o755); err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "cannot create directory")
+		return
+	}
+	dst, err := os.Create(filepath.Join("uploads", name))
+	if err != nil {
+		log.Printf("upload: %v", err)
+		utils.WriteError(w, http.StatusInternalServerError, "cannot save file")
+		return
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, file); err != nil {
+		log.Printf("upload: %v", err)
+		utils.WriteError(w, http.StatusInternalServerError, "cannot save file")
+		return
+	}
+	imageUrl := fmt.Sprintf("/uploads/%s", name)
+	if err := h.users.Upload(user.ID, imageUrl); err != nil {
+		os.Remove(dst.Name())
+		utils.WriteError(w, http.StatusInternalServerError, "cannot upload file")
+		return
+	}
+	res, err := h.users.FindByID(user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	utils.WriteJson(w, http.StatusOK, &UserResponse{
+		User: res,
+	})
+
 }

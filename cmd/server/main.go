@@ -23,11 +23,13 @@ func main() {
 	users := models.NewUserStore(db)
 	tokenStore := models.NewTokenStore(db)
 	bookStore := models.NewBookStore(db)
-	tokens := auth.NewTokenManager(cfg.JWTSecret, 60*time.Minute, 24*time.Hour)
+	tokens := auth.NewTokenManager(cfg.JWTSecret, 2*time.Hour, 24*time.Hour)
 	authHandler := handlers.NewAuthHandler(users, tokens, tokenStore)
 	bookHandler := handlers.NewBookHandler(bookStore)
 	requireAuth := middleware.Auth(tokens, tokenStore)
 	mux := http.NewServeMux()
+	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("uploads"))))
+
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
@@ -45,6 +47,7 @@ func registerAuthRoutes(mux *http.ServeMux, h *handlers.AuthHandler, requireAuth
 	mux.HandleFunc("POST /auth/logout", requireAuth(h.Logout))
 	mux.HandleFunc("GET /auth/me", requireAuth(h.Me))
 	mux.HandleFunc("PUT /auth/profile", requireAuth(h.Update))
+	mux.HandleFunc("POST /auth/upload", requireAuth(h.Upload))
 }
 
 func registerBookRoutes(mux *http.ServeMux, h *handlers.BookHandler, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
