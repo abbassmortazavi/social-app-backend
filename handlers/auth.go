@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -325,19 +327,44 @@ func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusInternalServerError, "cannot save file")
 		return
 	}
+
+	res, err := h.users.FindByID(user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if res.Image != "" {
+		//ex := strings.Split(res.Image, "/uploads/")
+		err := findAndDeleteFile("uploads", path.Base(res.Image))
+		if err != nil {
+			log.Printf("upload: %v", err)
+			utils.WriteError(w, http.StatusInternalServerError, "cannot delete file")
+			return
+		}
+	}
+
 	imageUrl := fmt.Sprintf("/uploads/%s", name)
 	if err := h.users.Upload(user.ID, imageUrl); err != nil {
 		os.Remove(dst.Name())
 		utils.WriteError(w, http.StatusInternalServerError, "cannot upload file")
 		return
 	}
-	res, err := h.users.FindByID(user.ID)
-	if err != nil {
-		utils.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+
 	utils.WriteJson(w, http.StatusOK, &UserResponse{
 		User: res,
 	})
 
+}
+func findAndDeleteFile(dir, name string) error {
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && d.Name() == name {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

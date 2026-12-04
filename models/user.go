@@ -18,7 +18,7 @@ type User struct {
 	Email       string    `json:"email"`
 	Password    string    `json:"-"`
 	Name        string    `json:"name"`
-	Image       *string   `json:"image"`
+	Image       string    `json:"image"`
 	Bio         string    `json:"bio,omitempty"`
 	Address     string    `json:"address,omitempty"`
 	PhoneNumber string    `json:"phone_number,omitempty"`
