@@ -1,0 +1,91 @@
+package files
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+
+	"github.com/google/uuid"
+)
+
+var ErrUnSupportedType = errors.New("unsupported type file")
+
+type Service struct {
+	MaxUploads int64
+	Allowed    map[string]string
+	Disk       string
+}
+
+func NewService(maxUploads int64, allowed map[string]string, disks string) *Service {
+	return &Service{MaxUploads: maxUploads, Allowed: allowed, Disk: disks}
+}
+func (s *Service) Save(file io.Reader, dir string) (string, error) {
+	diskDir := filepath.Join(s.Disk, dir)
+
+	head := make([]byte, 512)
+	n, err := io.ReadFull(file, head)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return "", err
+	}
+	head = head[:n]
+
+	ext, ok := s.Allowed[http.DetectContentType(head)]
+	if !ok {
+		return "", ErrUnSupportedType
+	}
+
+	if err := os.MkdirAll(diskDir, 0o755); err != nil {
+		return "", err
+	}
+
+	name := uuid.NewString() + ext
+	fullPath := filepath.Join(diskDir, name)
+
+	dst, err := os.Create(fullPath)
+	if err != nil {
+		return "", err
+	}
+
+	// head (first bytes) + the rest of the file
+	_, err = io.Copy(dst, io.MultiReader(bytes.NewReader(head), file))
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(fullPath)
+		return "", err
+	}
+
+	return "/" + path.Join(s.Disk, dir, name), nil
+}
+func (s *Service) FindAndDeleteFile(dir, name string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // directory doesn't exist, nothing to delete
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && d.Name() == name {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return filepath.SkipAll // stop walking once it's deleted (Go 1.20+)
+		}
+		return nil
+	})
+}

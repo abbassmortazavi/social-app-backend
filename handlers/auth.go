@@ -1,23 +1,19 @@
 package handlers
 
 import (
+	"auth-api/internal/files"
 	"auth-api/models"
 	"auth-api/pkg/auth"
 	"auth-api/pkg/middleware"
 	"auth-api/pkg/utils"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
-	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	_ "golang.org/x/crypto/bcrypt"
 )
@@ -26,6 +22,7 @@ type AuthHandler struct {
 	users      *models.UserStore
 	tokens     *auth.TokenManager
 	tokenStore *models.TokenStore
+	files      *files.Service
 }
 type TokenResponse struct {
 	AccessToken  string `json:"access_token"`
@@ -42,11 +39,12 @@ type refreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-func NewAuthHandler(users *models.UserStore, tokens *auth.TokenManager, tokenStore *models.TokenStore) *AuthHandler {
+func NewAuthHandler(users *models.UserStore, tokens *auth.TokenManager, tokenStore *models.TokenStore, files *files.Service) *AuthHandler {
 	return &AuthHandler{
 		users:      users,
 		tokens:     tokens,
 		tokenStore: tokenStore,
+		files:      files,
 	}
 }
 
@@ -269,21 +267,14 @@ func (h *AuthHandler) Update(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-const maxUploads = 5 << 20 //5MB
-var allowedTypes = map[string]string{
-	"image/jpeg": ".jpg",
-	"image/png":  ".png",
-	"image/webp": ".webp",
-}
-
 func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	user, ok := middleware.UserFrom(r.Context())
 	if !ok {
 		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploads)
-	if err := r.ParseMultipartForm(maxUploads); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, h.files.MaxUploads)
+	if err := r.ParseMultipartForm(h.files.MaxUploads); err != nil {
 		utils.WriteError(w, http.StatusBadRequest, "file is too large")
 		return
 	}
@@ -294,77 +285,30 @@ func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	buf := make([]byte, 512)
-	n, err := file.Read(buf)
-	if err != nil && err != io.EOF {
-		utils.WriteError(w, http.StatusInternalServerError, "cannot read file")
-		return
-	}
-	contentType := http.DetectContentType(buf[:n])
-	ext, ok := allowedTypes[contentType]
-	if !ok {
-		utils.WriteError(w, http.StatusUnsupportedMediaType, "unsupported media type")
-		return
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		utils.WriteError(w, http.StatusInternalServerError, "cannot seek file")
-		return
-	}
-	name := uuid.NewString() + ext
-	if err := os.MkdirAll("uploads", 0o755); err != nil {
-		utils.WriteError(w, http.StatusInternalServerError, "cannot create directory")
-		return
-	}
-	dst, err := os.Create(filepath.Join("uploads", name))
-	if err != nil {
-		log.Printf("upload: %v", err)
-		utils.WriteError(w, http.StatusInternalServerError, "cannot save file")
-		return
-	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, file); err != nil {
-		log.Printf("upload: %v", err)
-		utils.WriteError(w, http.StatusInternalServerError, "cannot save file")
-		return
-	}
-
 	res, err := h.users.FindByID(user.ID)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if res.Image != "" {
-		//ex := strings.Split(res.Image, "/uploads/")
-		err := findAndDeleteFile("uploads", path.Base(res.Image))
+		//delete last file
+		err := h.files.FindAndDeleteFile("uploads/profiles", path.Base(res.Image))
 		if err != nil {
 			log.Printf("upload: %v", err)
 			utils.WriteError(w, http.StatusInternalServerError, "cannot delete file")
 			return
 		}
 	}
-
-	imageUrl := fmt.Sprintf("/uploads/%s", name)
-	if err := h.users.Upload(user.ID, imageUrl); err != nil {
-		os.Remove(dst.Name())
-		utils.WriteError(w, http.StatusInternalServerError, "cannot upload file")
+	imageUrl, _ := h.files.Save(file, "profiles")
+	log.Printf("upload: %v", imageUrl)
+	result, err := h.users.Upload(user.ID, imageUrl)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	utils.WriteJson(w, http.StatusOK, &UserResponse{
-		User: res,
+		User: result,
 	})
 
-}
-func findAndDeleteFile(dir, name string) error {
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && d.Name() == name {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

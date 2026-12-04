@@ -108,11 +108,15 @@ func (s *UserStore) Delete(id int) error {
 	}
 	return nil
 }
-func (s *UserStore) Upload(userID int, url string) error {
+func (s *UserStore) Upload(userID int, url string) (*User, error) {
 	q := `update users set image=$1 where id = $2`
 	_, err := s.db.Exec(q, url, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	user, err := s.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
 }
