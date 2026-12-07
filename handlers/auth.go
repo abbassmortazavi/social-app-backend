@@ -210,14 +210,12 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	userMe := UserMeData{
-		User: models.User{
-			Email: user.Email,
-			Name:  user.Name,
-			ID:    user.ID,
-		},
+	res, err := h.users.FindByID(user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	utils.WriteJson(w, http.StatusOK, userMe)
+	utils.WriteJson(w, http.StatusOK, &UserResponse{User: res})
 }
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	user, ok := middleware.UserFrom(r.Context())
@@ -290,9 +288,9 @@ func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if res.Image != "" {
+	if res.Image != nil && *res.Image != "" {
 		//delete last file
-		err := h.files.FindAndDeleteFile("uploads/profiles", path.Base(res.Image))
+		err := h.files.FindAndDeleteFile("uploads/profiles", path.Base(*res.Image))
 		if err != nil {
 			log.Printf("upload: %v", err)
 			utils.WriteError(w, http.StatusInternalServerError, "cannot delete file")
