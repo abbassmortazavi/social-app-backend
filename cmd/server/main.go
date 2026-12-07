@@ -22,20 +22,25 @@ func main() {
 	}
 	defer db.Close()
 	var allowedTypes = map[string]string{
-		"image/jpeg": ".jpg",
-		"image/png":  ".png",
-		"image/webp": ".webp",
+		"image/jpeg":      ".jpg",
+		"image/png":       ".png",
+		"image/webp":      ".webp",
+		"video/mp4":       ".mp4",
+		"video/webm":      ".webm",
+		"video/quicktime": ".mov",
 	}
-	const maxUploads = 5 << 20 //5MB
+	const maxUploads = 50 << 20 //50MB
 
 	files := files.NewService(maxUploads, allowedTypes, "uploads")
 	users := models.NewUserStore(db)
 	tokenStore := models.NewTokenStore(db)
 	bookStore := models.NewBookStore(db)
+	postStore := models.NewPostStore(db)
 	tokens := auth.NewTokenManager(cfg.JWTSecret, 2*time.Hour, 24*time.Hour)
 	authHandler := handlers.NewAuthHandler(users, tokens, tokenStore, files)
 	bookHandler := handlers.NewBookHandler(bookStore)
 	requireAuth := middleware.Auth(tokens, tokenStore)
+	postHandler := handlers.NewPostHandler(postStore, users, files)
 	mux := http.NewServeMux()
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("uploads"))))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -44,6 +49,7 @@ func main() {
 	})
 	registerAuthRoutes(mux, authHandler, requireAuth)
 	registerBookRoutes(mux, bookHandler, requireAuth)
+	registerPostRoutes(mux, postHandler, requireAuth)
 
 	log.Println("listening on", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+strconv.Itoa(cfg.Port), mux))
@@ -64,4 +70,7 @@ func registerBookRoutes(mux *http.ServeMux, h *handlers.BookHandler, requireAuth
 	mux.HandleFunc("GET /books/{id}", requireAuth(h.Get))
 	mux.HandleFunc("POST /books", requireAuth(h.Create))
 	mux.HandleFunc("DELETE /books/{id}", requireAuth(h.Delete))
+}
+func registerPostRoutes(mux *http.ServeMux, h *handlers.PostHandler, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("POST /posts", requireAuth(h.Create))
 }
