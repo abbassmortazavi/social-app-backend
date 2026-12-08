@@ -32,6 +32,9 @@ type CreatePostRequest struct {
 type CreatePostResponse struct {
 	post *models.Post
 }
+type ListPostsResponse struct {
+	Posts []*models.Post `json:"posts"`
+}
 
 func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	user, ok := middleware.UserFrom(r.Context())
@@ -102,4 +105,57 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 		post: fetchPost,
 	}
 	utils.WriteJson(w, http.StatusCreated, res)
+}
+func (p *PostHandler) List(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	posts, err := p.posts.GetAll(user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "user has no posts")
+		return
+	}
+	res := &ListPostsResponse{
+		Posts: posts,
+	}
+	utils.WriteJson(w, http.StatusOK, res)
+}
+func (p *PostHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	postID, err := utils.GetPathParamInt(r, "id")
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	err = p.posts.Delete(postID, user.ID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "post not found")
+		return
+	}
+	utils.WriteJson(w, http.StatusOK, "post deleted successfully")
+}
+func (p *PostHandler) Get(w http.ResponseWriter, r *http.Request) {
+	_, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	postID, err := utils.GetPathParamInt(r, "id")
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+
+	post, err := p.posts.FindByID(postID)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "post not found")
+		return
+	}
+	utils.WriteJson(w, http.StatusOK, post)
 }

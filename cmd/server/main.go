@@ -73,4 +73,7 @@ func registerBookRoutes(mux *http.ServeMux, h *handlers.BookHandler, requireAuth
 }
 func registerPostRoutes(mux *http.ServeMux, h *handlers.PostHandler, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("POST /posts", requireAuth(h.Create))
+	mux.HandleFunc("GET /posts", requireAuth(h.List))
+	mux.HandleFunc("DELETE /posts/{id}", requireAuth(h.Delete))
+	mux.HandleFunc("GET /posts/{id}", requireAuth(h.Get))
 }

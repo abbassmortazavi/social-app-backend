@@ -3,6 +3,7 @@ package models
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"time"
 )
 
@@ -34,16 +35,24 @@ func (s *PostStore) Create(post *Post) (int, error) {
 	return post.ID, nil
 }
 func (s *PostStore) FindByID(id int) (*Post, error) {
-	query := `SELECT id, body, file, user_id, created_at FROM posts WHERE id = $1`
+	query := `SELECT p.id, p.body, p.file, p.created_at,
+    	u.id as user_idd, u.email, u.name
+		FROM posts as p 
+		JOIN users as u ON p.user_id = u.id
+		 WHERE p.id = $1`
 	row := s.db.QueryRow(query, id)
 	post := &Post{}
 	err := row.Scan(
 		&post.ID,
 		&post.Body,
 		&post.File,
-		&post.User,
-		&post.CreatedAt)
+		&post.CreatedAt,
+		&post.User.ID,
+		&post.User.Email,
+		&post.User.Name,
+	)
 	if err != nil {
+		log.Println("inja==> ", err)
 		if errors.Is(sql.ErrNoRows, err) {
 			return nil, ErrPostNotFound
 		}
@@ -62,11 +71,42 @@ func (s *PostStore) Update(post *Post) error {
 	}
 	return nil
 }
-func (s *PostStore) Delete(id int) error {
-	query := `DELETE FROM posts WHERE id = $1`
-	_, err := s.db.Exec(query, id)
+func (s *PostStore) Delete(postID, userID int) error {
+	query := `DELETE FROM posts WHERE id = $1 and user_id = $2`
+	_, err := s.db.Exec(query, postID, userID)
 	if err != nil {
 		return err
 	}
 	return nil
+}
+func (s *PostStore) GetAll(userID int) ([]*Post, error) {
+	query := `SELECT p.id, p.body, p.file, p.created_at,
+       u.id AS user_id, u.name, u.email
+		FROM posts as p
+		JOIN users as u ON p.user_id = u.id
+   		where p.user_id= $1 
+   		ORDER BY created_at DESC`
+	rows, err := s.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var posts []*Post
+	for rows.Next() {
+		post := Post{}
+		err := rows.Scan(
+			&post.ID,
+			&post.Body,
+			&post.File,
+			&post.CreatedAt,
+			&post.User.ID,
+			&post.User.Name,
+			&post.User.Email,
+		)
+		if err != nil {
+			return nil, err
+		}
+		posts = append(posts, &post)
+	}
+	return posts, nil
 }
