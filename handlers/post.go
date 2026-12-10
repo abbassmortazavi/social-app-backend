@@ -94,7 +94,6 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	post, err = p.posts.Create(post)
 	if err != nil {
-		log.Println("post create error", err)
 		utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
 		return
 	}
@@ -180,7 +179,6 @@ func (p *PostHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := r.FormValue("body")
-	//var filePath *string
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		utils.WriteError(w, http.StatusBadRequest, "file is required")

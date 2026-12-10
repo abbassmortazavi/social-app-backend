@@ -34,7 +34,6 @@ func (s *PostStore) Create(post *Post) (*Post, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Println("Post created:", post)
 	return post, nil
 }
 func (s *PostStore) FindByID(id int64) (*Post, error) {
