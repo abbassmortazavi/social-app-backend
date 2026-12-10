@@ -292,13 +292,11 @@ func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		//delete last file
 		err := h.files.FindAndDeleteFile("uploads/profiles", path.Base(*res.Image))
 		if err != nil {
-			log.Printf("upload: %v", err)
 			utils.WriteError(w, http.StatusInternalServerError, "cannot delete file")
 			return
 		}
 	}
 	imageUrl, _ := h.files.Save(file, "profiles")
-	log.Printf("upload: %v", imageUrl)
 	result, err := h.users.Upload(user.ID, imageUrl)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, err.Error())

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 )
 
 type PostHandler struct {
@@ -30,7 +31,7 @@ type CreatePostRequest struct {
 	File string `json:"file"`
 }
 type CreatePostResponse struct {
-	post *models.Post
+	Post *models.Post
 }
 type ListPostsResponse struct {
 	Posts []*models.Post `json:"posts"`
@@ -52,7 +53,7 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	defer r.MultipartForm.RemoveAll()
 	body := r.FormValue("body")
 
-	var filePath *string
+	var filePath string
 	file, _, err := r.FormFile("file")
 	switch {
 	case err == nil:
@@ -68,18 +69,19 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 				return
 			default:
 				utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
+				return
 			}
 			return
 		}
-		filePath = &saved
+		filePath = saved
 	case errors.Is(err, os.ErrNotExist):
 		utils.WriteError(w, http.StatusNotFound, "file does not exist")
 		return
 	default:
-		utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
+		utils.WriteError(w, http.StatusInternalServerError, "server internal error")
 		return
 	}
-	if filePath == nil && body == "" {
+	if body == "" {
 		utils.WriteError(w, http.StatusBadRequest, "post body is empty")
 		return
 	}
@@ -90,19 +92,15 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 			ID: user.ID,
 		},
 	}
-	postID, err := p.posts.Create(post)
-	log.Println("postID", postID)
+	post, err = p.posts.Create(post)
 	if err != nil {
+		log.Println("post create error", err)
 		utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
 		return
 	}
-	fetchPost, err := p.posts.FindByID(postID)
-	if err != nil {
-		utils.WriteError(w, http.StatusInternalServerError, "post not found")
-		return
-	}
+
 	res := CreatePostResponse{
-		post: fetchPost,
+		Post: post,
 	}
 	utils.WriteJson(w, http.StatusCreated, res)
 }
@@ -133,11 +131,22 @@ func (p *PostHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	post, err := p.posts.FindByID(int64(postID))
+
+	if post.File != "" {
+		err := p.files.FindAndDeleteFile("uploads/posts", path.Base(post.File))
+		if err != nil {
+			utils.WriteError(w, http.StatusInternalServerError, "file is not found")
+			return
+		}
+	}
+
 	err = p.posts.Delete(postID, user.ID)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, "post not found")
 		return
 	}
+
 	utils.WriteJson(w, http.StatusOK, "post deleted successfully")
 }
 func (p *PostHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -152,10 +161,74 @@ func (p *PostHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	post, err := p.posts.FindByID(postID)
+	post, err := p.posts.FindByID(int64(postID))
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, "post not found")
 		return
 	}
 	utils.WriteJson(w, http.StatusOK, post)
+}
+func (p *PostHandler) Update(w http.ResponseWriter, r *http.Request) {
+	_, ok := middleware.UserFrom(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	postID, err := utils.GetPathParamInt(r, "id")
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	body := r.FormValue("body")
+	//var filePath *string
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "file is required")
+		return
+	}
+	defer file.Close()
+
+	r.Body = http.MaxBytesReader(w, r.Body, p.files.MaxUploads)
+	if err := r.ParseMultipartForm(p.files.MaxUploads); err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "file is too large")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+
+	post, err := p.posts.FindByID(int64(postID))
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "post not found")
+		return
+	}
+	if post.File != "" {
+		err := p.files.FindAndDeleteFile("uploads/posts", path.Base(post.File))
+		if err != nil {
+			utils.WriteError(w, http.StatusInternalServerError, "file is not found")
+			return
+		}
+	}
+
+	fileUrl, err := p.files.Save(file, "posts")
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "file can't be saved")
+		return
+	}
+	post = &models.Post{
+		ID:   int64(postID),
+		Body: body,
+		File: fileUrl,
+	}
+
+	err = p.posts.Update(post)
+	if err != nil {
+		log.Println("err", err)
+		utils.WriteError(w, http.StatusInternalServerError, "post can't be updated")
+		return
+	}
+	fetchPost, err := p.posts.FindByID(int64(postID))
+	data := CreatePostResponse{
+		Post: fetchPost,
+	}
+
+	utils.WriteJson(w, http.StatusOK, data)
 }

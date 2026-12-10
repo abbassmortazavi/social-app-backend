@@ -76,4 +76,5 @@ func registerPostRoutes(mux *http.ServeMux, h *handlers.PostHandler, requireAuth
 	mux.HandleFunc("GET /posts", requireAuth(h.List))
 	mux.HandleFunc("DELETE /posts/{id}", requireAuth(h.Delete))
 	mux.HandleFunc("GET /posts/{id}", requireAuth(h.Get))
+	mux.HandleFunc("PUT /posts/{id}", requireAuth(h.Update))
 }

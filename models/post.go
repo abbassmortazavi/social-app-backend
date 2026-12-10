@@ -12,10 +12,10 @@ var (
 )
 
 type Post struct {
-	ID        int       `json:"id"`
+	ID        int64     `json:"id"`
 	User      User      `json:"user"`
 	Body      string    `json:"body"`
-	File      *string   `json:"file"`
+	File      string    `json:"file"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -26,15 +26,18 @@ type PostStore struct {
 func NewPostStore(db *sql.DB) *PostStore {
 	return &PostStore{db}
 }
-func (s *PostStore) Create(post *Post) (int, error) {
+func (s *PostStore) Create(post *Post) (*Post, error) {
 	query := `INSERT INTO posts (body, file, user_id) VALUES ($1, $2, $3) RETURNING id`
-	_, err := s.db.Exec(query, post.Body, post.File, post.User.ID)
+	var id int64
+	err := s.db.QueryRow(query, post.Body, post.File, post.User.ID).Scan(&id)
+	post, err = s.FindByID(id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return post.ID, nil
+	log.Println("Post created:", post)
+	return post, nil
 }
-func (s *PostStore) FindByID(id int) (*Post, error) {
+func (s *PostStore) FindByID(id int64) (*Post, error) {
 	query := `SELECT p.id, p.body, p.file, p.created_at,
     	u.id as user_idd, u.email, u.name
 		FROM posts as p 
@@ -52,7 +55,6 @@ func (s *PostStore) FindByID(id int) (*Post, error) {
 		&post.User.Name,
 	)
 	if err != nil {
-		log.Println("inja==> ", err)
 		if errors.Is(sql.ErrNoRows, err) {
 			return nil, ErrPostNotFound
 		}
@@ -61,7 +63,8 @@ func (s *PostStore) FindByID(id int) (*Post, error) {
 	return post, nil
 }
 func (s *PostStore) Update(post *Post) error {
-	q := `UPDATE users SET body=$1,file=$2 where id = $5`
+	log.Println("post data", post)
+	q := `UPDATE posts SET body=$1,file=$2 where id = $3`
 	_, err := s.db.Exec(q,
 		post.Body,
 		post.File,
@@ -69,6 +72,7 @@ func (s *PostStore) Update(post *Post) error {
 	if err != nil {
 		return err
 	}
+
 	return nil
 }
 func (s *PostStore) Delete(postID, userID int) error {
