@@ -82,14 +82,15 @@ func (s *PostStore) Delete(postID, userID int) error {
 	}
 	return nil
 }
-func (s *PostStore) GetAll(userID int) ([]*Post, error) {
+func (s *PostStore) GetAll(userID, limit, offset int) ([]*Post, error) {
 	query := `SELECT p.id, p.body, p.file, p.created_at,
        u.id AS user_id, u.name, u.email
 		FROM posts as p
 		JOIN users as u ON p.user_id = u.id
    		where p.user_id= $1 
-   		ORDER BY created_at DESC`
-	rows, err := s.db.Query(query, userID)
+   		ORDER BY created_at DESC
+   		LIMIT $2 OFFSET $3`
+	rows, err := s.db.Query(query, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

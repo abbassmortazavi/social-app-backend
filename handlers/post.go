@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 )
 
 type PostHandler struct {
@@ -55,36 +56,40 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var filePath string
 	file, _, err := r.FormFile("file")
-	switch {
-	case err == nil:
+	if file != nil {
 		defer file.Close()
-		saved, err := p.files.Save(file, "posts")
-		if err != nil {
-			switch {
-			case errors.Is(err, files.ErrUnSupportedType):
-				utils.WriteError(w, http.StatusUnsupportedMediaType, "file is not supported")
-				return
-			case errors.Is(err, files.ErrFileTooLarge):
-				utils.WriteError(w, http.StatusBadRequest, "file is too large")
-				return
-			default:
-				utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
+		switch {
+		case err == nil:
+			defer file.Close()
+			saved, err := p.files.Save(file, "posts")
+			if err != nil {
+				switch {
+				case errors.Is(err, files.ErrUnSupportedType):
+					utils.WriteError(w, http.StatusUnsupportedMediaType, "file is not supported")
+					return
+				case errors.Is(err, files.ErrFileTooLarge):
+					utils.WriteError(w, http.StatusBadRequest, "file is too large")
+					return
+				default:
+					utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
+					return
+				}
 				return
 			}
+			filePath = saved
+		case errors.Is(err, os.ErrNotExist):
+			utils.WriteError(w, http.StatusNotFound, "file does not exist")
+			return
+		default:
+			utils.WriteError(w, http.StatusInternalServerError, "server internal error")
 			return
 		}
-		filePath = saved
-	case errors.Is(err, os.ErrNotExist):
-		utils.WriteError(w, http.StatusNotFound, "file does not exist")
-		return
-	default:
-		utils.WriteError(w, http.StatusInternalServerError, "server internal error")
-		return
+		if body == "" {
+			utils.WriteError(w, http.StatusBadRequest, "post body is empty")
+			return
+		}
 	}
-	if body == "" {
-		utils.WriteError(w, http.StatusBadRequest, "post body is empty")
-		return
-	}
+
 	post := &models.Post{
 		Body: body,
 		File: filePath,
@@ -109,7 +114,26 @@ func (p *PostHandler) List(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	posts, err := p.posts.GetAll(user.ID)
+	q := r.URL.Query()
+	limit := q.Get("limit")
+	if limit == "" {
+		limit = "100"
+	}
+	convLimit, err := strconv.Atoi(limit)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "limit is invalid")
+		return
+	}
+	offset := q.Get("offset")
+	if offset == "" {
+		offset = "0"
+	}
+	convOffset, err := strconv.Atoi(offset)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "offset is invalid")
+		return
+	}
+	posts, err := p.posts.GetAll(user.ID, convLimit, convOffset)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, "user has no posts")
 		return
