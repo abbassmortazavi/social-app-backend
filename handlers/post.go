@@ -32,7 +32,7 @@ type CreatePostRequest struct {
 	File string `json:"file"`
 }
 type CreatePostResponse struct {
-	Post *models.Post
+	Post *models.Post `json:"post"`
 }
 type ListPostsResponse struct {
 	Posts []*models.Post `json:"posts"`
@@ -54,14 +54,15 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	defer r.MultipartForm.RemoveAll()
 	body := r.FormValue("body")
 
-	var filePath string
+	var filePath, fileType string
 	file, _, err := r.FormFile("file")
 	if file != nil {
 		defer file.Close()
 		switch {
 		case err == nil:
 			defer file.Close()
-			saved, err := p.files.Save(file, "posts")
+			filePath, fileType, err = p.files.Save(file, "posts")
+
 			if err != nil {
 				switch {
 				case errors.Is(err, files.ErrUnSupportedType):
@@ -76,7 +77,7 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
-			filePath = saved
+
 		case errors.Is(err, os.ErrNotExist):
 			utils.WriteError(w, http.StatusNotFound, "file does not exist")
 			return
@@ -91,8 +92,9 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	post := &models.Post{
-		Body: body,
-		File: filePath,
+		Body:     body,
+		File:     filePath,
+		FileType: fileType,
 		User: models.User{
 			ID: user.ID,
 		},
@@ -230,15 +232,16 @@ func (p *PostHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	fileUrl, err := p.files.Save(file, "posts")
+	fileUrl, fileType, err := p.files.Save(file, "posts")
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, "file can't be saved")
 		return
 	}
 	post = &models.Post{
-		ID:   int64(postID),
-		Body: body,
-		File: fileUrl,
+		ID:       int64(postID),
+		Body:     body,
+		File:     fileUrl,
+		FileType: fileType,
 	}
 
 	err = p.posts.Update(post)

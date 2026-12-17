@@ -58,6 +58,7 @@ func migrate(db *sql.DB) error {
 			body TEXT  NULL,
 			file TEXT  NULL,
 			user_id INTEGER NOT NULL,
+			file_type VARCHAR(255) NULL,
 			created_at TIMESTAMPTZ DEFAULT NOW(),
     		FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 		)`,

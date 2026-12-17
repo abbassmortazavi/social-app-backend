@@ -296,7 +296,7 @@ func (h *AuthHandler) Upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	imageUrl, _ := h.files.Save(file, "profiles")
+	imageUrl, _, _ := h.files.Save(file, "profiles")
 	result, err := h.users.Upload(user.ID, imageUrl)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, err.Error())

@@ -16,6 +16,7 @@ type Post struct {
 	User      User      `json:"user"`
 	Body      string    `json:"body"`
 	File      string    `json:"file"`
+	FileType  string    `json:"file_type"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -27,9 +28,9 @@ func NewPostStore(db *sql.DB) *PostStore {
 	return &PostStore{db}
 }
 func (s *PostStore) Create(post *Post) (*Post, error) {
-	query := `INSERT INTO posts (body, file, user_id) VALUES ($1, $2, $3) RETURNING id`
+	query := `INSERT INTO posts (body, file, user_id, file_type) VALUES ($1, $2, $3, $4) RETURNING id`
 	var id int64
-	err := s.db.QueryRow(query, post.Body, post.File, post.User.ID).Scan(&id)
+	err := s.db.QueryRow(query, post.Body, post.File, post.User.ID, post.FileType).Scan(&id)
 	post, err = s.FindByID(id)
 	if err != nil {
 		return nil, err
@@ -37,7 +38,7 @@ func (s *PostStore) Create(post *Post) (*Post, error) {
 	return post, nil
 }
 func (s *PostStore) FindByID(id int64) (*Post, error) {
-	query := `SELECT p.id, p.body, p.file, p.created_at,
+	query := `SELECT p.id, p.body, p.file, p.file_type, p.created_at,
     	u.id as user_idd, u.email, u.name
 		FROM posts as p 
 		JOIN users as u ON p.user_id = u.id
@@ -48,6 +49,7 @@ func (s *PostStore) FindByID(id int64) (*Post, error) {
 		&post.ID,
 		&post.Body,
 		&post.File,
+		&post.FileType,
 		&post.CreatedAt,
 		&post.User.ID,
 		&post.User.Email,
@@ -62,7 +64,6 @@ func (s *PostStore) FindByID(id int64) (*Post, error) {
 	return post, nil
 }
 func (s *PostStore) Update(post *Post) error {
-	log.Println("post data", post)
 	q := `UPDATE posts SET body=$1,file=$2 where id = $3`
 	_, err := s.db.Exec(q,
 		post.Body,
@@ -83,8 +84,8 @@ func (s *PostStore) Delete(postID, userID int) error {
 	return nil
 }
 func (s *PostStore) GetAll(userID, limit, offset int) ([]*Post, error) {
-	query := `SELECT p.id, p.body, p.file, p.created_at,
-       u.id AS user_id, u.name, u.email
+	query := `SELECT p.id, p.body, p.file, p.file_type, p.created_at,
+       u.id AS user_id, u.name, u.email, u.image
 		FROM posts as p
 		JOIN users as u ON p.user_id = u.id
    		where p.user_id= $1 
@@ -102,12 +103,15 @@ func (s *PostStore) GetAll(userID, limit, offset int) ([]*Post, error) {
 			&post.ID,
 			&post.Body,
 			&post.File,
+			&post.FileType,
 			&post.CreatedAt,
 			&post.User.ID,
 			&post.User.Name,
 			&post.User.Email,
+			&post.User.Image,
 		)
 		if err != nil {
+			log.Println(err)
 			return nil, err
 		}
 		posts = append(posts, &post)

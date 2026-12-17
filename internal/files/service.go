@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -23,26 +24,42 @@ type Service struct {
 	Disk       string
 }
 
+const (
+	FileTypeImage = "image"
+	FileTypeVideo = "video"
+)
+
 func NewService(maxUploads int64, allowed map[string]string, disks string) *Service {
 	return &Service{MaxUploads: maxUploads, Allowed: allowed, Disk: disks}
 }
-func (s *Service) Save(file io.Reader, dir string) (string, error) {
+
+func (s *Service) Save(file io.Reader, dir string) (filePath string, fileType string, err error) {
 	diskDir := filepath.Join(s.Disk, dir)
 
 	head := make([]byte, 512)
 	n, err := io.ReadFull(file, head)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return "", err
+	if err != nil && err != io.EOF && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", "", err
 	}
 	head = head[:n]
 
-	ext, ok := s.Allowed[http.DetectContentType(head)]
+	mime := http.DetectContentType(head)
+	ext, ok := s.Allowed[mime]
 	if !ok {
-		return "", ErrUnSupportedType
+		return "", "", ErrUnSupportedType
+	}
+
+	switch {
+	case strings.HasPrefix(mime, "image/"):
+		fileType = FileTypeImage
+	case strings.HasPrefix(mime, "video/"):
+		fileType = FileTypeVideo
+	default:
+		return "", "", ErrUnSupportedType
 	}
 
 	if err := os.MkdirAll(diskDir, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	name := uuid.NewString() + ext
@@ -50,7 +67,7 @@ func (s *Service) Save(file io.Reader, dir string) (string, error) {
 
 	dst, err := os.Create(fullPath)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	// head (first bytes) + the rest of the file, capped at MaxUploads+1
@@ -65,11 +82,12 @@ func (s *Service) Save(file io.Reader, dir string) (string, error) {
 
 	if err != nil {
 		os.Remove(fullPath)
-		return "", err
+		return "", "", err
 	}
 
-	return "/" + path.Join(s.Disk, dir, name), nil
+	return "/" + path.Join(s.Disk, dir, name), fileType, err
 }
+
 func (s *Service) FindAndDeleteFile(dir, name string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
