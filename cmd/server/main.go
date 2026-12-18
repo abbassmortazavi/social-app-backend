@@ -8,6 +8,7 @@ import (
 	"auth-api/models"
 	"auth-api/pkg/auth"
 	"auth-api/pkg/middleware"
+	"auth-api/pkg/realtime"
 	"log"
 	"net/http"
 	"strconv"
@@ -34,19 +35,29 @@ func main() {
 	files := files.NewService(maxUploads, allowedTypes, "uploads")
 	users := models.NewUserStore(db)
 	tokenStore := models.NewTokenStore(db)
+	tokens := auth.NewTokenManager(cfg.JWTSecret, 2*time.Hour, 24*time.Hour)
+	hub := realtime.NewHub()
+	go hub.Run()
+	requireWS := middleware.AuthQuery(tokens, tokenStore)
+
 	bookStore := models.NewBookStore(db)
 	postStore := models.NewPostStore(db)
-	tokens := auth.NewTokenManager(cfg.JWTSecret, 2*time.Hour, 24*time.Hour)
+
 	authHandler := handlers.NewAuthHandler(users, tokens, tokenStore, files)
 	bookHandler := handlers.NewBookHandler(bookStore)
 	requireAuth := middleware.Auth(tokens, tokenStore)
-	postHandler := handlers.NewPostHandler(postStore, users, files)
+	postHandler := handlers.NewPostHandler(postStore, users, files, hub)
 	mux := http.NewServeMux()
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("uploads"))))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+
+	mux.HandleFunc("GET /ws", requireWS(func(w http.ResponseWriter, r *http.Request) {
+		user, _ := middleware.UserFrom(r.Context())
+		realtime.ServerWS(hub, w, r, user.ID)
+	}))
 	registerAuthRoutes(mux, authHandler, requireAuth)
 	registerBookRoutes(mux, bookHandler, requireAuth)
 	registerPostRoutes(mux, postHandler, requireAuth)

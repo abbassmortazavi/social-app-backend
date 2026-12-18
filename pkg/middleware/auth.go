@@ -21,6 +21,21 @@ type User struct {
 	Image string `json:"image"`
 }
 
+func authenticate(tokens *auth.TokenManager, store TokenChecker, raw string) (User, bool) {
+	claims, err := tokens.Parse(raw)
+	if err != nil {
+		return User{}, false
+	}
+	ok, err := store.IsValid(auth.Access, auth.HashToken(raw))
+	if err != nil || !ok {
+		return User{}, false
+	}
+	userID, _ := claims["user_id"].(float64)
+	email, _ := claims["email"].(string)
+	name, _ := claims["name"].(string)
+	return User{ID: int(userID), Email: email, Name: name}, true
+}
+
 func Auth(tokens *auth.TokenManager, store TokenChecker) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -29,28 +44,46 @@ func Auth(tokens *auth.TokenManager, store TokenChecker) func(http.HandlerFunc) 
 				unauthorized(w)
 				return
 			}
-			raw := strings.TrimPrefix(header, "Bearer ")
-			claims, err := tokens.Parse(raw)
-			if err != nil {
+			u, ok := authenticate(tokens, store, strings.TrimPrefix(header, "Bearer "))
+			if !ok {
 				unauthorized(w)
 				return
 			}
-
-			ok, err := store.IsValid(auth.Access, auth.HashToken(raw))
-			if err != nil || !ok {
-				unauthorized(w)
-				return
-			}
-
-			userID, _ := claims["user_id"].(float64)
-			email, _ := claims["email"].(string)
-			name, _ := claims["name"].(string)
-
-			ctx := context.WithValue(r.Context(), userKey, User{ID: int(userID), Email: email, Name: name})
-			next(w, r.WithContext(ctx))
+			next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
 		}
 	}
 }
+
+//func Auth(tokens *auth.TokenManager, store TokenChecker) func(http.HandlerFunc) http.HandlerFunc {
+//	return func(next http.HandlerFunc) http.HandlerFunc {
+//		return func(w http.ResponseWriter, r *http.Request) {
+//			header := r.Header.Get("Authorization")
+//			if !strings.HasPrefix(header, "Bearer ") {
+//				unauthorized(w)
+//				return
+//			}
+//			raw := strings.TrimPrefix(header, "Bearer ")
+//			claims, err := tokens.Parse(raw)
+//			if err != nil {
+//				unauthorized(w)
+//				return
+//			}
+//
+//			ok, err := store.IsValid(auth.Access, auth.HashToken(raw))
+//			if err != nil || !ok {
+//				unauthorized(w)
+//				return
+//			}
+//
+//			userID, _ := claims["user_id"].(float64)
+//			email, _ := claims["email"].(string)
+//			name, _ := claims["name"].(string)
+//
+//			ctx := context.WithValue(r.Context(), userKey, User{ID: int(userID), Email: email, Name: name})
+//			next(w, r.WithContext(ctx))
+//		}
+//	}
+//}
 
 func UserFrom(ctx context.Context) (User, bool) {
 	u, ok := ctx.Value(userKey).(User)
@@ -61,4 +94,18 @@ func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)
 	w.Write([]byte(`{"error":"unauthorized"}`))
+}
+
+// فقط برای WebSocket: توکن از query می‌آید
+func AuthQuery(tokens *auth.TokenManager, store TokenChecker) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			u, ok := authenticate(tokens, store, r.URL.Query().Get("token"))
+			if !ok {
+				unauthorized(w)
+				return
+			}
+			next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
+		}
+	}
 }
