@@ -4,6 +4,7 @@ import (
 	"auth-api/internal/files"
 	"auth-api/models"
 	"auth-api/pkg/middleware"
+	"auth-api/pkg/realtime"
 	"auth-api/pkg/utils"
 	"errors"
 	"log"
@@ -17,13 +18,15 @@ type PostHandler struct {
 	posts *models.PostStore
 	users *models.UserStore
 	files *files.Service
+	hub   *realtime.Hub
 }
 
-func NewPostHandler(posts *models.PostStore, users *models.UserStore, files *files.Service) *PostHandler {
+func NewPostHandler(posts *models.PostStore, users *models.UserStore, files *files.Service, hub *realtime.Hub) *PostHandler {
 	return &PostHandler{
 		posts: posts,
 		users: users,
 		files: files,
+		hub:   hub,
 	}
 }
 
@@ -101,6 +104,7 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	post, err = p.posts.Create(post)
 	if err != nil {
+		log.Printf("error creating post: %v", err)
 		utils.WriteError(w, http.StatusInternalServerError, "something went wrong")
 		return
 	}
@@ -108,6 +112,7 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	res := CreatePostResponse{
 		Post: post,
 	}
+	p.hub.Broadcast(realtime.Event{Type: "post", Data: res})
 	utils.WriteJson(w, http.StatusCreated, res)
 }
 func (p *PostHandler) List(w http.ResponseWriter, r *http.Request) {

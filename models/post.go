@@ -39,7 +39,7 @@ func (s *PostStore) Create(post *Post) (*Post, error) {
 }
 func (s *PostStore) FindByID(id int64) (*Post, error) {
 	query := `SELECT p.id, p.body, p.file, p.file_type, p.created_at,
-    	u.id as user_idd, u.email, u.name
+    	u.id as user_idd, u.email, u.name, COALESCE(u.image, '')
 		FROM posts as p 
 		JOIN users as u ON p.user_id = u.id
 		 WHERE p.id = $1`
@@ -54,6 +54,7 @@ func (s *PostStore) FindByID(id int64) (*Post, error) {
 		&post.User.ID,
 		&post.User.Email,
 		&post.User.Name,
+		&post.User.Image,
 	)
 	if err != nil {
 		if errors.Is(sql.ErrNoRows, err) {
