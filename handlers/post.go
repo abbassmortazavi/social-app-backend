@@ -111,7 +111,7 @@ func (p *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	utils.WriteJson(w, http.StatusCreated, res)
 }
 func (p *PostHandler) List(w http.ResponseWriter, r *http.Request) {
-	user, ok := middleware.UserFrom(r.Context())
+	_, ok := middleware.UserFrom(r.Context())
 	if !ok {
 		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
@@ -135,7 +135,7 @@ func (p *PostHandler) List(w http.ResponseWriter, r *http.Request) {
 		utils.WriteError(w, http.StatusInternalServerError, "offset is invalid")
 		return
 	}
-	posts, err := p.posts.GetAll(user.ID, convLimit, convOffset)
+	posts, err := p.posts.GetAll(convLimit, convOffset)
 	if err != nil {
 		utils.WriteError(w, http.StatusInternalServerError, "user has no posts")
 		return
